@@ -1,49 +1,70 @@
-"""Tests supplémentaires pour le partage d'électricité.
+"""Tests supplémentaires pour le partage du surplus (repartir).
 
-Ajoutés par qwen-norris (Qwen 3.8 27B, modèle local).
+Valeurs calculées à la main d'après partage.py, puis vérifiées par
+exécution. Ajoutés par qwen-norris.
 """
-from partage import repartir_surplus
+from partage import repartir
 
 
-def test_un_producteur():
-    """Un seul producteur : il garde tout son surplus."""
-    result = repartir_surplus(productions=[100], consommations=[50])
-    assert sum(result) == 50
+def test_repartition_proportionnelle():
+    """Surplus 3 kWh, déficits 2 et 4 : reçu 1,0 et 2,0 (prorata 1/3 et 2/3)."""
+    r = repartir([
+        {"nom": "A", "production": 5.0, "conso": 2.0},   # +3
+        {"nom": "B", "production": 0.0, "conso": 2.0},   # -2
+        {"nom": "C", "production": 0.0, "conso": 4.0},   # -4
+    ])
+    assert r["surplus_total_kwh"] == 3.0
+    assert r["deficit_total_kwh"] == 6.0
+    assert r["partage_kwh"] == 3.0
+    assert r["recu_par_maison"]["B"] == 1.0
+    assert r["recu_par_maison"]["C"] == 2.0
+    assert r["achat_reseau_restant_kwh"] == 3.0
+    assert r["surplus_perdu_kwh"] == 0.0
 
 
-def test_egalite():
-    """Des consommateurs égaux : le surplus est partagé équitablement."""
-    result = repartir_surplus(productions=[100, 100], consommations=[50, 50])
-    assert abs(result[0] - result[1]) < 0.01
+def test_surplus_insuffisant():
+    """Le surplus couvre tout le déficit : rien ne reste à acheter."""
+    r = repartir([
+        {"nom": "A", "production": 4.0, "conso": 1.0},   # +3
+        {"nom": "B", "production": 0.5, "conso": 2.5},   # -2
+        {"nom": "C", "production": 0.0, "conso": 1.0},   # -1
+    ])
+    assert r["partage_kwh"] == 3.0
+    assert r["achat_reseau_restant_kwh"] == 0.0
+    assert abs(sum(r["recu_par_maison"].values()) - 3.0) < 1e-6
 
 
-def test_inegalite():
-    """Des consommateurs inégaux : le surplus est proportionnel."""
-    result = repartir_surplus(productions=[100], consommations=[30, 70])
-    assert result[0] / result[1] == 30 / 70
+def test_surplus_perdu():
+    """Plus de surplus que de déficit : l'excédent est perdu, pas inventé."""
+    r = repartir([
+        {"nom": "A", "production": 10.0, "conso": 0.0},  # +10
+        {"nom": "B", "production": 0.0, "conso": 3.0},   # -3
+    ])
+    assert r["partage_kwh"] == 3.0
+    assert r["surplus_perdu_kwh"] == 7.0
+    assert r["achat_reseau_restant_kwh"] == 0.0
 
 
-def test_pas_de_surplus():
-    """Pas de surplus : rien à partager."""
-    result = repartir_surplus(productions=[50], consommations=[100])
-    assert sum(result) == 0
+def test_sans_surplus():
+    """Pas de producteur : rien à partager, tout le déficit reste à acheter."""
+    r = repartir([{"nom": "A", "production": 0.0, "conso": 2.0}])
+    assert r["partage_kwh"] == 0.0
+    assert r["recu_par_maison"] == {}
+    assert r["achat_reseau_restant_kwh"] == 2.0
 
 
-def test_entrees_invalides():
-    """Les entrées invalides sont refusées."""
-    for mauvais in [[], [(-1, 10)], [(10, -5)]]:
-        try:
-            repartir_surplus(productions=mauvais[0] if isinstance(mauvais[0], list) else [mauvais[0]],
-                           consommations=mauvais[1] if len(mauvais) > 1 and isinstance(mauvais[1], list) else [mauvais[1]])
-        except (ValueError, TypeError):
-            continue
-        raise AssertionError("une entrée invalide a été acceptée")
+def test_sans_deficit():
+    """Pas de déficitaire : le surplus entier est perdu, rien reçu."""
+    r = repartir([{"nom": "A", "production": 5.0, "conso": 1.0}])
+    assert r["partage_kwh"] == 0.0
+    assert r["recu_par_maison"] == {}
+    assert r["surplus_perdu_kwh"] == 4.0
 
 
 if __name__ == "__main__":
-    test_un_producteur()
-    test_egalite()
-    test_inegalite()
-    test_pas_de_surplus()
-    test_entrees_invalides()
+    test_repartition_proportionnelle()
+    test_surplus_insuffisant()
+    test_surplus_perdu()
+    test_sans_surplus()
+    test_sans_deficit()
     print("Tous les tests supplémentaires passent (5/5).")

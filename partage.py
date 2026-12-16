@@ -30,3 +30,21 @@ def repartir(maisons):
         "achat_reseau_restant_kwh": round(total_deficit - partage, 6),
         "surplus_perdu_kwh": round(total_surplus - partage, 6),
     }
+
+
+def repartir_journee(heures):
+    """Additionne la répartition heure par heure sur une journée.
+
+    heures : liste de listes de maisons, une par heure.
+    """
+    total = {"partage_kwh": 0.0, "achat_reseau_restant_kwh": 0.0,
+              "surplus_perdu_kwh": 0.0, "recu_par_maison": {}}
+    for maisons in heures:
+        r = repartir(maisons)
+        for cle in ("partage_kwh", "achat_reseau_restant_kwh",
+                    "surplus_perdu_kwh"):
+            total[cle] = round(total[cle] + r[cle], 6)
+        for nom, recu in r["recu_par_maison"].items():
+            total["recu_par_maison"][nom] = round(
+                total["recu_par_maison"].get(nom, 0.0) + recu, 6)
+    return total
